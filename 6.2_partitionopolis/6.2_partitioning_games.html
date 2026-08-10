@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Partitioning Games</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, sans-serif; background: #f4f7fb; color: #172033;
+  }
+  header { padding: 24px; text-align: center; background: #172033; color: white; }
+  header h1 { margin: 0 0 8px; }
+  header p { margin: 0; opacity: .85; }
+  nav { display:flex; justify-content:center; gap:8px; padding:12px; background:white; position:sticky; top:0; z-index:5; }
+  nav button { border:0; padding:10px 14px; border-radius:8px; cursor:pointer; background:#e7edf5; }
+  nav button.active { background:#172033; color:white; }
+  main { max-width:1000px; margin:24px auto; padding:0 16px 40px; }
+  .game { display:none; }
+  .game.active { display:block; }
+  .card { background:white; border-radius:14px; padding:20px; margin:16px 0; box-shadow:0 3px 14px #00000012; }
+  .instructions { background:#eef5ff; border-left:5px solid #3978d7; }
+  .score { display:flex; gap:16px; flex-wrap:wrap; font-weight:700; }
+  .partitions { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:18px; }
+  .partition {
+    min-height:170px; padding:12px; border:2px dashed #aab6c7; border-radius:12px;
+    background:#fafcff; transition:.15s;
+  }
+  .partition.dragover { border-color:#3978d7; background:#eef5ff; }
+  .partition h3 { margin:0 0 5px; }
+  .item {
+    display:inline-block; padding:8px 10px; margin:5px; border-radius:8px;
+    background:#dce9ff; cursor:grab; user-select:none; font-size:14px;
+  }
+  .controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+  button.action { border:0; padding:10px 15px; border-radius:8px; background:#3978d7; color:white; cursor:pointer; }
+  button.secondary { background:#e7edf5; color:#172033; }
+  select, input { padding:9px; border:1px solid #ccd5e2; border-radius:7px; }
+  .request {
+    font-size:20px; font-weight:700; padding:16px; background:#fff8df; border-radius:10px;
+    text-align:center;
+  }
+  .message { min-height:26px; font-weight:700; margin-top:10px; }
+  .success { color:#177245; }
+  .error { color:#b42318; }
+  .simulation {
+    display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start;
+  }
+  .node { border:2px solid #d3dbe7; border-radius:12px; padding:14px; }
+  .bar { height:25px; background:#e8edf4; border-radius:7px; overflow:hidden; margin:8px 0; }
+  .fill { height:100%; width:0%; transition:.25s; background:#3978d7; }
+  .log { max-height:220px; overflow:auto; font-family:monospace; background:#101827; color:#d9e4f5; padding:12px; border-radius:8px; font-size:13px; }
+  .concept { background:#f8fafc; border-radius:10px; padding:12px; margin-top:12px; }
+  @media(max-width:700px) {
+    .partitions { grid-template-columns:1fr 1fr; }
+    .simulation { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>🗄️ Database Partitioning Games</h1>
+  <p>Learn by playing: range partitioning, routing, and hot-spot simulation.</p>
+</header>
+
+<nav>
+  <button class="tab active" data-game="game1">Game 1: Drag & Drop</button>
+  <button class="tab" data-game="game2">Game 2: Route Requests</button>
+  <button class="tab" data-game="game3">Game 3: Simulation</button>
+</nav>
+
+<main>
+
+<section id="game1" class="game active">
+  <div class="card instructions">
+    <h2>Game 1 — Drag data into the correct partition</h2>
+    <p>You're using <b>key-range partitioning</b>. Each partition owns a range of keys.
+    Drag every key into the correct partition.</p>
+  </div>
+  <div class="card">
+    <div class="score">Score: <span id="g1score">0</span> / <span id="g1total">0</span>
+      <span>Attempts: <span id="g1attempts">0</span></span></div>
+    <div id="g1items"></div>
+    <div class="partitions" id="g1parts"></div>
+    <div class="message" id="g1msg"></div>
+    <button class="action secondary" onclick="startGame1()">New round</button>
+  </div>
+  <div class="card concept">
+    <b>What you're learning:</b> With key-range partitioning, related keys stay together and
+    range queries are easy. But if lots of new keys land in one range, that partition can become a <b>hot spot</b>.
+  </div>
+</section>
+
+<section id="game2" class="game">
+  <div class="card instructions">
+    <h2>Game 2 — Route the request</h2>
+    <p>Choose the partition that should receive each request. First try <b>key-range routing</b>,
+    then switch to <b>hash routing</b> and notice how hashing spreads keys out.</p>
+  </div>
+  <div class="card">
+    <div class="controls">
+      <label>Method:
+        <select id="g2method" onchange="newG2Request()">
+          <option value="range">Key range</option>
+          <option value="hash">Hash of key</option>
+        </select>
+      </label>
+      <button class="action secondary" onclick="newG2Request()">New request</button>
+    </div>
+    <div class="request" id="g2request"></div>
+    <div class="partitions" id="g2parts"></div>
+    <div class="message" id="g2msg"></div>
+    <div class="score">Score: <span id="g2score">0</span> | Requests: <span id="g2count">0</span></div>
+  </div>
+  <div class="card concept">
+    <b>Key idea:</b> Range partitioning makes queries such as “give me all timestamps from
+    10:00–10:30” efficient. Hash partitioning distributes keys more evenly, but nearby keys
+    may end up on different partitions, making range queries harder.
+  </div>
+</section>
+
+<section id="game3" class="game">
+  <div class="card instructions">
+    <h2>Game 3 — Watch the hot spot happen</h2>
+    <p>Start the simulation and watch incoming writes. Compare timestamp-based range partitioning
+    with hash partitioning.</p>
+    <div class="controls">
+      <label>Mode:
+        <select id="g3mode" onchange="resetG3()">
+          <option value="range">Timestamp / key range</option>
+          <option value="hash">Hash partitioning</option>
+        </select>
+      </label>
+      <button class="action" onclick="toggleG3()" id="g3start">Start</button>
+      <button class="action secondary" onclick="resetG3()">Reset</button>
+    </div>
+  </div>
+  <div class="card simulation">
+    <div>
+      <h3>Partitions</h3>
+      <div id="g3nodes"></div>
+      <p><b>Total writes:</b> <span id="g3total">0</span></p>
+      <p id="g3explain"></p>
+    </div>
+    <div>
+      <h3>Event log</h3>
+      <div class="log" id="g3log"></div>
+    </div>
+  </div>
+  <div class="card concept">
+    <b>What you're seeing:</b> In range mode, new timestamped data keeps landing in the newest
+    range, creating a hot partition. Hash mode spreads different keys around more evenly.
+    But if millions of requests use exactly the same key, hashing cannot magically split that one key.
+  </div>
+</section>
+
+</main>
+
+<script>
+const partitions = [
+  {name:"P0", min:0, max:24},
+  {name:"P1", min:25, max:49},
+  {name:"P2", min:50, max:74},
+  {name:"P3", min:75, max:99}
+];
+
+function hashKey(key) {
+  let h = 2166136261;
+  for (let i=0;i<key.length;i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % 100;
+}
+
+document.querySelectorAll(".tab").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
+    document.querySelectorAll(".game").forEach(g=>g.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById(btn.dataset.game).classList.add("active");
+  };
+});
+
+/* GAME 1 */
+let g1score=0,g1attempts=0,g1data=[];
+function startGame1() {
+  g1score=0; g1attempts=0;
+  g1data=[7,18,29,36,48,57,68,73,81,94].sort(()=>Math.random()-.5);
+  document.getElementById("g1score").textContent=0;
+  document.getElementById("g1attempts").textContent=0;
+  document.getElementById("g1total").textContent=g1data.length;
+  document.getElementById("g1msg").textContent="";
+  const items=document.getElementById("g1items");
+  items.innerHTML="";
+  g1data.forEach(n=>{
+    const d=document.createElement("span");
+    d.className="item"; d.draggable=true; d.textContent="Key "+n;
+    d.dataset.key=n;
+    d.ondragstart=e=>e.dataTransfer.setData("text/plain",n);
+    items.appendChild(d);
+  });
+  const ps=document.getElementById("g1parts"); ps.innerHTML="";
+  partitions.forEach(p=>{
+    const box=document.createElement("div"); box.className="partition"; box.dataset.p=p.name;
+    box.innerHTML=`<h3>${p.name}</h3><small>Keys ${p.min}–${p.max}</small><div class="dropzone"></div>`;
+    box.ondragover=e=>{e.preventDefault();box.classList.add("dragover")};
+    box.ondragleave=()=>box.classList.remove("dragover");
+    box.ondrop=e=>{
+      box.classList.remove("dragover");
+      const n=Number(e.dataTransfer.getData("text/plain")); g1attempts++;
+      const correct=n>=p.min && n<=p.max;
+      document.getElementById("g1attempts").textContent=g1attempts;
+      if(correct){
+        g1score++; document.getElementById("g1score").textContent=g1score;
+        const el=[...document.querySelectorAll(".item")].find(x=>Number(x.dataset.key)===n);
+        if(el){ el.remove(); box.querySelector(".dropzone").appendChild(el); el.draggable=false; }
+        document.getElementById("g1msg").textContent="✅ Correct! That key belongs here.";
+        document.getElementById("g1msg").className="message success";
+        if(g1score===g1data.length) document.getElementById("g1msg").textContent="🎉 Perfect! You partitioned every key correctly.";
+      } else {
+        document.getElementById("g1msg").textContent="❌ Not quite. Check the key range.";
+        document.getElementById("g1msg").className="message error";
+      }
+    };
+    ps.appendChild(box);
+  });
+}
+startGame1();
+
+/* GAME 2 */
+let g2key=0,g2score=0,g2count=0;
+function newG2Request(){
+  g2key=Math.floor(Math.random()*100);
+  const method=document.getElementById("g2method").value;
+  const value=method==="range" ? g2key : hashKey("key-"+g2key);
+  document.getElementById("g2request").innerHTML =
+    method==="range"
+      ? `Incoming key: <b>${g2key}</b>`
+      : `Incoming key: <b>key-${g2key}</b><br><small>Hash value: ${value}</small>`;
+  document.getElementById("g2msg").textContent="";
+  const ps=document.getElementById("g2parts"); ps.innerHTML="";
+  partitions.forEach((p,i)=>{
+    const b=document.createElement("button"); b.className="action";
+    b.style.width="100%"; b.innerHTML=`<b>${p.name}</b><br>${p.min}–${p.max}`;
+    b.onclick=()=>{
+      const correct=value>=p.min && value<=p.max;
+      g2count++; if(correct)g2score++;
+      document.getElementById("g2score").textContent=g2score;
+      document.getElementById("g2count").textContent=g2count;
+      const msg=document.getElementById("g2msg");
+      if(correct){
+        msg.textContent=`✅ Correct! ${value} belongs in ${p.name}.`;
+        msg.className="message success";
+      } else {
+        const target=partitions.findIndex(x=>value>=x.min&&value<=x.max);
+        msg.textContent=`❌ Try again. The correct partition is ${partitions[target].name}.`;
+        msg.className="message error";
+      }
+    };
+    const wrap=document.createElement("div"); wrap.className="partition";
+    wrap.innerHTML=`<h3>${p.name}</h3><small>Range ${p.min}–${p.max}</small><br><br>`;
+    wrap.appendChild(b); ps.appendChild(wrap);
+  });
+}
+newG2Request();
+
+/* GAME 3 */
+let g3timer=null,g3running=false,g3counts=[0,0,0,0],g3total=0;
+function resetG3(){
+  clearInterval(g3timer); g3running=false; g3counts=[0,0,0,0]; g3total=0;
+  document.getElementById("g3start").textContent="Start";
+  document.getElementById("g3total").textContent=0;
+  document.getElementById("g3log").innerHTML="";
+  renderG3();
+}
+function renderG3(){
+  const root=document.getElementById("g3nodes"); root.innerHTML="";
+  g3counts.forEach((c,i)=>{
+    const n=document.createElement("div"); n.className="node";
+    const pct=g3total?Math.round(c/g3total*100):0;
+    n.innerHTML=`<b>Partition ${i}</b> — ${c} writes
+      <div class="bar"><div class="fill" style="width:${Math.min(pct,100)}%"></div></div>
+      <small>${pct}% of writes</small>`;
+    root.appendChild(n);
+  });
+  const mode=document.getElementById("g3mode").value;
+  document.getElementById("g3explain").textContent =
+    mode==="range"
+      ? "Notice how the newest timestamp range receives most writes."
+      : "Notice how different keys are spread across partitions.";
+}
+function tickG3(){
+  const mode=document.getElementById("g3mode").value;
+  let key;
+  if(mode==="range"){
+    key=95+Math.floor(Math.random()*5); // newest range
+  } else {
+    key="sensor-"+Math.floor(Math.random()*1000);
+  }
+  const value=mode==="range" ? key : hashKey(key);
+  const p=Math.floor(value/25);
+  g3counts[p]++; g3total++;
+  document.getElementById("g3total").textContent=g3total;
+  const log=document.getElementById("g3log");
+  log.innerHTML += `${mode==="range"?"timestamp":"key"} ${key} → P${p}<br>`;
+  log.scrollTop=log.scrollHeight;
+  renderG3();
+}
+function toggleG3(){
+  if(g3running){ clearInterval(g3timer); g3running=false; document.getElementById("g3start").textContent="Start"; }
+  else { g3running=true; document.getElementById("g3start").textContent="Pause"; g3timer=setInterval(tickG3,220); }
+}
+resetG3();
+</script>
+</body>
+</html>

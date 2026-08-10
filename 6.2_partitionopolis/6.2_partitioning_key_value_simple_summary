@@ -1,0 +1,379 @@
+# Partitioning in Distributed Databases — Simple Explanation
+
+## The big idea
+
+In a distributed database, data is spread across multiple computers.
+
+The database needs a rule that answers:
+
+> Given this key, which computer should store the data?
+
+This section describes two main approaches:
+
+1. **Partition by key range**
+2. **Partition by hash of the key**
+
+It also explains the problems with each approach and how systems such as Cassandra handle them.
+
+---
+
+## 1. Partitioning by key range
+
+Think of a dictionary split into several books.
+
+- Book 1: A–B
+- Book 2: C–F
+- Book 3: G–K
+- Book 4: L–Z
+
+Each computer gets a **range of keys**.
+
+For example:
+
+```text
+Partition 1 → keys A–D
+Partition 2 → keys E–M
+Partition 3 → keys N–S
+Partition 4 → keys T–Z
+```
+
+If you want the key **"Harry"**, you immediately know it belongs to Partition 2.
+
+### Why is this useful?
+
+The keys inside each partition can be kept **sorted**.
+
+That makes searching for a range of data very easy.
+
+For example, suppose your keys are timestamps:
+
+```text
+2026-01-01
+2026-01-02
+2026-01-03
+...
+2026-01-31
+```
+
+You can easily ask:
+
+> "Give me everything from January 10th to January 20th."
+
+This is called a **range query**.
+
+### The problem: hot spots
+
+Imagine you're storing sensor data and the key is the current timestamp.
+
+Most new data is being created **right now**.
+
+You might end up with:
+
+```text
+Partition 1 → January
+Partition 2 → February
+Partition 3 → March
+Partition 4 → TODAY  ← lots of writes
+```
+
+Almost every new write goes to today's partition.
+
+That computer becomes overloaded while the other computers are doing very little.
+
+This is called a **hot spot**.
+
+### One way to reduce the problem
+
+Instead of using just:
+
+```text
+timestamp
+```
+
+you could use:
+
+```text
+sensor_id + timestamp
+```
+
+Now different sensors can send their data to different partitions.
+
+The downside is that if you want data from **many sensors**, you may have to query several partitions.
+
+---
+
+# 2. Partitioning by hash
+
+Instead of looking at the key itself, you run the key through a **hash function**.
+
+A hash function takes something like:
+
+```text
+"2026-08-10 14:00"
+```
+
+and turns it into a number that looks random:
+
+```text
+8372
+```
+
+Another timestamp might become:
+
+```text
+42191
+```
+
+Another:
+
+```text
+15203
+```
+
+The database then divides the possible hash values between partitions:
+
+```text
+Partition 1 → 0–16,000
+Partition 2 → 16,001–32,000
+Partition 3 → 32,001–48,000
+Partition 4 → 48,001–65,535
+```
+
+So if a key hashes to `42,191`, it goes to Partition 3.
+
+## Why use hashing?
+
+Hashing tends to spread data **more evenly**.
+
+For example, timestamps naturally increase:
+
+```text
+10:00
+10:01
+10:02
+10:03
+10:04
+```
+
+With key-range partitioning, they all belong to roughly the same recent range.
+
+After hashing, they might be spread around:
+
+```text
+10:00 → Partition 4
+10:01 → Partition 1
+10:02 → Partition 3
+10:03 → Partition 2
+10:04 → Partition 4
+```
+
+So hashing is good for avoiding **hot spots caused by sequential keys**.
+
+---
+
+# The big disadvantage of hashing
+
+You lose the nice ordering of the keys.
+
+Originally:
+
+```text
+10:00
+10:01
+10:02
+10:03
+10:04
+```
+
+were next to each other.
+
+After hashing, they may be scattered:
+
+```text
+10:03 → Partition 2
+10:01 → Partition 1
+10:04 → Partition 4
+10:00 → Partition 4
+10:02 → Partition 3
+```
+
+So if you ask:
+
+> "Give me everything between 10:00 and 10:30."
+
+the database may need to ask **every partition**.
+
+That's much less efficient.
+
+---
+
+# 3. Cassandra's compromise
+
+Cassandra tries to get some of the advantages of **both approaches**.
+
+It can use a key with multiple parts:
+
+```text
+(user_id, timestamp)
+```
+
+It hashes the **user_id** to decide which partition gets the data.
+
+But inside that partition, it keeps the timestamps sorted.
+
+For example:
+
+```text
+Partition 1
+  User A
+    10:00
+    10:05
+    10:20
+
+Partition 2
+  User B
+    09:00
+    09:30
+    11:00
+
+Partition 3
+  User C
+    08:00
+    08:15
+    09:45
+```
+
+Now you can efficiently ask:
+
+> "Show me User A's posts between 10:00 and 10:30."
+
+This is a useful pattern for things like social media posts.
+
+---
+
+# 4. Hashing doesn't solve every hot spot
+
+There is an important subtle point.
+
+Suppose a celebrity's user ID is:
+
+```text
+celebrity123
+```
+
+Millions of people are interacting with that **same key**.
+
+Hashing doesn't help because:
+
+```text
+hash("celebrity123")
+```
+
+will always produce the **same hash**.
+
+Therefore, all that traffic still goes to the same partition.
+
+So:
+
+> **Hashing spreads different keys out, but it cannot spread one extremely popular key across multiple partitions.**
+
+---
+
+# 5. A trick for extremely popular keys
+
+The application can artificially split a hot key.
+
+Instead of:
+
+```text
+celebrity123
+```
+
+you could create:
+
+```text
+01_celebrity123
+02_celebrity123
+03_celebrity123
+...
+100_celebrity123
+```
+
+Now the database sees **100 different keys**, which can be distributed across different partitions.
+
+This spreads the workload.
+
+### But there's a cost
+
+If you later want all of the celebrity's data, you have to search all 100 keys:
+
+```text
+01_celebrity123
+02_celebrity123
+03_celebrity123
+...
+100_celebrity123
+```
+
+and combine the results.
+
+So it's a trade-off:
+
+> **More evenly distributed writes → more complicated reads.**
+
+---
+
+# Simple comparison
+
+| Approach | Main advantage | Main problem |
+|---|---|---|
+| **Key range** | Excellent for range queries | Can create hot spots |
+| **Hash key** | Spreads data more evenly | Range queries become difficult |
+| **Cassandra-style compound key** | Gets some benefits of both | You need to design the key carefully |
+| **Split hot keys** | Handles extremely popular keys | Reads become more complicated |
+
+---
+
+# 🧠 The easiest way to remember it
+
+Think of **three ways of organising a library**.
+
+## 📚 Key range
+
+> "Books A–D go on shelf 1, E–M on shelf 2..."
+
+Great when you want:
+
+> "Find everything from A to D."
+
+But if everyone suddenly wants books beginning with **A**, shelf 1 becomes overloaded.
+
+## 🎲 Hashing
+
+> "Calculate a random-looking number for each book and use that to decide the shelf."
+
+Books get spread out nicely.
+
+But books that are alphabetically next to each other might be on completely different shelves.
+
+## 🔥 Hot key splitting
+
+> "This particular book is incredibly popular, so let's split its workload across several shelves."
+
+This reduces pressure on one shelf, but finding **everything related to that book** now requires checking multiple places.
+
+---
+
+# The core lesson
+
+The whole section is really about balancing **two competing goals**:
+
+> **Spread the workload evenly**  
+> versus  
+> **Make related data easy to find together**
+
+**Key-range partitioning** is great for finding ranges of data, but can create hot spots.
+
+**Hash partitioning** spreads the workload better, but makes range queries harder.
+
+And when one particular key becomes extremely popular, **even hashing may not be enough**, so the application may need to split that key into multiple keys.
